@@ -10,8 +10,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	aicv1 "github.com/qualcomm/aic-operator/api/v1"
@@ -98,6 +101,42 @@ var _ = Describe("AIC Controller", func() {
 				"handleKMMModule",
 				"handleAICDeviceAgent",
 			}))
+		})
+	})
+
+	Context("When in-tree modules are disabled", func() {
+		It("deletes the obsolete in-tree build ConfigMap", func() {
+			ctx := context.Background()
+			scheme := runtime.NewScheme()
+			Expect(v1.AddToScheme(scheme)).To(Succeed())
+
+			aic := &aicv1.AIC{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-resource",
+					Namespace: "default",
+				},
+			}
+			staleConfigMap := &v1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "dockerfile-intree-test-resource",
+					Namespace: "default",
+				},
+			}
+
+			testClient := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithObjects(staleConfigMap).
+				Build()
+			helper := &AICReconcilerHelper{client: testClient}
+
+			Expect(helper.deleteInTreeBuildConfigMap(ctx, aic)).To(Succeed())
+
+			found := &v1.ConfigMap{}
+			err := testClient.Get(ctx, types.NamespacedName{
+				Name:      staleConfigMap.Name,
+				Namespace: staleConfigMap.Namespace,
+			}, found)
+			Expect(err).To(MatchError(ContainSubstring("not found")))
 		})
 	})
 })
