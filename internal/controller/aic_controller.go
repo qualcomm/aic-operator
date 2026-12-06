@@ -152,6 +152,8 @@ func (r *AICReconciler) SetupWithManager(mgr ctrl.Manager, reconciliationInterva
 		For(&aicv1.AIC{}).
 		Owns(&kmmv1beta1.Module{}).
 		Owns(&appsv1.DaemonSet{}).
+		Owns(&v1.ConfigMap{}).
+		Owns(&nfr.NodeFeatureRule{}).
 		Complete(r)
 }
 
@@ -288,6 +290,29 @@ func (aicrh *AICReconcilerHelper) handleBuildConfigMap(ctx context.Context, aic 
 		logger.Info("Reconciled KMM build dockerfile ConfigMap", "name", buildDockerfileCM.Name, "result", opRes)
 	}
 
+	if err != nil {
+		return err
+	}
+
+	if useInTree {
+		return nil
+	}
+
+	return aicrh.deleteInTreeBuildConfigMap(ctx, aic)
+}
+
+func (aicrh *AICReconcilerHelper) deleteInTreeBuildConfigMap(ctx context.Context, aic *aicv1.AIC) error {
+	staleConfigMap := &v1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: aic.Namespace,
+			Name:      getDockerfileCMName(aic, true),
+		},
+	}
+
+	err := aicrh.client.Delete(ctx, staleConfigMap)
+	if k8serrors.IsNotFound(err) {
+		return nil
+	}
 	return err
 }
 
